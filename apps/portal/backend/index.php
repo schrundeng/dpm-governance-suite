@@ -235,6 +235,7 @@ if ($path === '/admin/login') {
         $user = $stmt->fetch();
 
         if ($user && password_verify($password, $user['password'])) {
+            session_regenerate_id(true);
             $_SESSION['admin_user'] = $user['username'];
             header('Location: /admin/dashboard');
             exit;
@@ -299,11 +300,43 @@ function buildAdminAspirasiFilter() {
     return [$where, $params];
 }
 
-// Helper: redirect back to /admin/dashboard preserving safe query params
+// Helper: CSRF token management for admin POST actions
+function getAdminCsrfToken() {
+    if (empty($_SESSION['admin_csrf_token'])) {
+        $_SESSION['admin_csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['admin_csrf_token'];
+}
+
+function verifyAdminCsrfToken($token) {
+    $sessionToken = $_SESSION['admin_csrf_token'] ?? '';
+    return is_string($token) && $sessionToken !== '' && hash_equals($sessionToken, $token);
+}
+
+// Helper: neutralize CSV spreadsheet formula injection
+function sanitizeCsvCell($value) {
+    $str = (string)($value ?? '');
+    if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+        return "'" . $str;
+    }
+    return $str;
+}
+
+// Helper: redirect back to /admin/dashboard preserving only whitelisted query params
 function redirectAdminDashboard($redirectQuery = '') {
     $target = '/admin/dashboard';
     if ($redirectQuery !== '') {
-        $target .= '?' . ltrim($redirectQuery, '?');
+        parse_str(ltrim($redirectQuery, '?'), $parsed);
+        $allowedKeys = ['search', 'status', 'kategori', 'fakultas', 'date_from', 'date_to'];
+        $safeParams = [];
+        foreach ($allowedKeys as $key) {
+            if (isset($parsed[$key]) && is_string($parsed[$key]) && trim($parsed[$key]) !== '') {
+                $safeParams[$key] = trim($parsed[$key]);
+            }
+        }
+        if (!empty($safeParams)) {
+            $target .= '?' . http_build_query($safeParams);
+        }
     }
     header('Location: ' . $target);
     exit;
@@ -366,6 +399,8 @@ if ($path === '/admin/dashboard') {
     $stmt->execute($params);
     $aspirasiList = $stmt->fetchAll();
 
+    $csrfToken = getAdminCsrfToken();
+
     require_once __DIR__ . '/views/dashboard.php';
     exit;
 }
@@ -388,15 +423,15 @@ if ($path === '/admin/aspirasi/export' && $requestMethod === 'GET') {
     fputcsv($out, ['ID', 'Nama', 'NIM', 'Fakultas', 'Kategori', 'Judul', 'Isi', 'Status', 'Waktu Dikirim']);
     foreach ($rows as $row) {
         fputcsv($out, [
-            $row['id'],
-            $row['nama'],
-            $row['nim'],
-            $row['fakultas'],
-            $row['kategori'],
-            $row['judul'],
-            $row['isi'],
-            $row['status'],
-            $row['created_at']
+            sanitizeCsvCell($row['id']),
+            sanitizeCsvCell($row['nama']),
+            sanitizeCsvCell($row['nim']),
+            sanitizeCsvCell($row['fakultas']),
+            sanitizeCsvCell($row['kategori']),
+            sanitizeCsvCell($row['judul']),
+            sanitizeCsvCell($row['isi']),
+            sanitizeCsvCell($row['status']),
+            sanitizeCsvCell($row['created_at'])
         ]);
     }
     fclose($out);
@@ -407,6 +442,12 @@ if ($path === '/admin/aspirasi/update-status' && $requestMethod === 'POST') {
     if (!isset($_SESSION['admin_user'])) {
         http_response_code(403);
         echo "Access denied";
+        exit;
+    }
+
+    if (!verifyAdminCsrfToken($_POST['csrf_token'] ?? '')) {
+        http_response_code(403);
+        echo "Invalid CSRF token";
         exit;
     }
 
@@ -428,6 +469,12 @@ if ($path === '/admin/aspirasi/delete' && $requestMethod === 'POST') {
     if (!isset($_SESSION['admin_user'])) {
         http_response_code(403);
         echo "Access denied";
+        exit;
+    }
+
+    if (!verifyAdminCsrfToken($_POST['csrf_token'] ?? '')) {
+        http_response_code(403);
+        echo "Invalid CSRF token";
         exit;
     }
 
