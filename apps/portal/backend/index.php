@@ -215,297 +215,6 @@ if (strpos($path, '/api') === 0) {
         ]);
     }
 
-    // Helper: enforce admin session for /api/admin/* endpoints
-    $requireAdminApiAuth = function () {
-        if (!isset($_SESSION['admin_user'])) {
-            sendJson(["detail" => "Authentication required"], 401);
-        }
-    };
-
-    // Helper: build shared WHERE clause & bindings for admin aspirasi queries
-    $buildAspirasiFilter = function () {
-        $search = trim($_GET['search'] ?? '');
-        $status = trim($_GET['status'] ?? '');
-        $kategori = trim($_GET['kategori'] ?? '');
-        $fakultas = trim($_GET['fakultas'] ?? '');
-
-        $where = "WHERE 1=1";
-        $params = [];
-
-        if ($search !== '') {
-            $where .= " AND (nama LIKE ? OR nim LIKE ? OR judul LIKE ? OR isi LIKE ? OR fakultas LIKE ?)";
-            $like = "%$search%";
-            $params[] = $like;
-            $params[] = $like;
-            $params[] = $like;
-            $params[] = $like;
-            $params[] = $like;
-        }
-        if ($status !== '') {
-            $where .= " AND status = ?";
-            $params[] = $status;
-        }
-        if ($kategori !== '') {
-            $where .= " AND kategori = ?";
-            $params[] = $kategori;
-        }
-        if ($fakultas !== '') {
-            $where .= " AND fakultas = ?";
-            $params[] = $fakultas;
-        }
-
-        return [$where, $params];
-    };
-
-    // GET /api/auth/me
-    if ($path === '/api/auth/me' && $requestMethod === 'GET') {
-        if (!isset($_SESSION['admin_user'])) {
-            sendJson(["authenticated" => false], 401);
-        }
-        sendJson([
-            "authenticated" => true,
-            "username" => $_SESSION['admin_user']
-        ]);
-    }
-
-    // POST /api/auth/login
-    if ($path === '/api/auth/login' && $requestMethod === 'POST') {
-        $data = json_decode(file_get_contents('php://input'), true);
-        $username = trim($data['username'] ?? '');
-        $password = trim($data['password'] ?? '');
-
-        if ($username === '' || $password === '') {
-            sendJson(["detail" => "Username dan password wajib diisi."], 422);
-        }
-
-        $stmt = $pdo->prepare("SELECT * FROM users WHERE username = ?");
-        $stmt->execute([$username]);
-        $user = $stmt->fetch();
-
-        if ($user && password_verify($password, $user['password'])) {
-            $_SESSION['admin_user'] = $user['username'];
-            sendJson([
-                "authenticated" => true,
-                "username" => $user['username']
-            ]);
-        }
-
-        sendJson(["detail" => "Username atau password salah."], 401);
-    }
-
-    // POST /api/auth/logout
-    if ($path === '/api/auth/logout' && $requestMethod === 'POST') {
-        unset($_SESSION['admin_user']);
-        session_destroy();
-        sendJson(["ok" => true]);
-    }
-
-    // GET /api/admin/aspirasi/analytics
-    if ($path === '/api/admin/aspirasi/analytics' && $requestMethod === 'GET') {
-        $requireAdminApiAuth();
-
-        $summaryRow = $pdo->query("
-            SELECT
-                COUNT(*) AS total,
-                SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
-                SUM(CASE WHEN status = 'diproses' THEN 1 ELSE 0 END) AS diproses,
-                SUM(CASE WHEN status = 'selesai' THEN 1 ELSE 0 END) AS selesai
-            FROM aspirasi
-        ")->fetch();
-
-        $kategoriRows = $pdo->query("
-            SELECT
-                kategori,
-                COUNT(*) AS total,
-                SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
-                SUM(CASE WHEN status = 'diproses' THEN 1 ELSE 0 END) AS diproses,
-                SUM(CASE WHEN status = 'selesai' THEN 1 ELSE 0 END) AS selesai
-            FROM aspirasi
-            GROUP BY kategori
-            ORDER BY total DESC
-        ")->fetchAll();
-
-        $fakultasRows = $pdo->query("
-            SELECT
-                fakultas,
-                COUNT(*) AS total,
-                SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
-                SUM(CASE WHEN status = 'diproses' THEN 1 ELSE 0 END) AS diproses,
-                SUM(CASE WHEN status = 'selesai' THEN 1 ELSE 0 END) AS selesai
-            FROM aspirasi
-            GROUP BY fakultas
-            ORDER BY total DESC, fakultas ASC
-        ")->fetchAll();
-
-        $trendRows = $pdo->query("
-            SELECT DATE(created_at) AS tanggal, COUNT(*) AS total
-            FROM aspirasi
-            GROUP BY DATE(created_at)
-            ORDER BY tanggal DESC
-            LIMIT 14
-        ")->fetchAll();
-
-        sendJson([
-            "summary" => [
-                "total" => (int)($summaryRow['total'] ?? 0),
-                "pending" => (int)($summaryRow['pending'] ?? 0),
-                "diproses" => (int)($summaryRow['diproses'] ?? 0),
-                "selesai" => (int)($summaryRow['selesai'] ?? 0)
-            ],
-            "by_kategori" => array_map(function ($row) {
-                return [
-                    "kategori" => $row['kategori'],
-                    "total" => (int)$row['total'],
-                    "pending" => (int)$row['pending'],
-                    "diproses" => (int)$row['diproses'],
-                    "selesai" => (int)$row['selesai']
-                ];
-            }, $kategoriRows),
-            "by_fakultas" => array_map(function ($row) {
-                return [
-                    "fakultas" => $row['fakultas'],
-                    "total" => (int)$row['total'],
-                    "pending" => (int)$row['pending'],
-                    "diproses" => (int)$row['diproses'],
-                    "selesai" => (int)$row['selesai']
-                ];
-            }, $fakultasRows),
-            "recent_trend" => array_reverse(array_map(function ($row) {
-                return [
-                    "tanggal" => $row['tanggal'],
-                    "total" => (int)$row['total']
-                ];
-            }, $trendRows))
-        ]);
-    }
-
-    // GET /api/admin/aspirasi/export
-    if ($path === '/api/admin/aspirasi/export' && $requestMethod === 'GET') {
-        $requireAdminApiAuth();
-        [$where, $params] = $buildAspirasiFilter();
-
-        $stmt = $pdo->prepare("SELECT id, nama, nim, fakultas, kategori, judul, isi, status, created_at FROM aspirasi $where ORDER BY created_at DESC");
-        $stmt->execute($params);
-        $rows = $stmt->fetchAll();
-
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="aspirasi-tickets-' . date('Ymd-His') . '.csv"');
-        $out = fopen('php://output', 'w');
-        fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF)); // UTF-8 BOM for Excel
-        fputcsv($out, ['ID', 'Nama', 'NIM', 'Fakultas', 'Kategori', 'Judul', 'Isi', 'Status', 'Waktu Dikirim']);
-        foreach ($rows as $row) {
-            fputcsv($out, [
-                $row['id'],
-                $row['nama'],
-                $row['nim'],
-                $row['fakultas'],
-                $row['kategori'],
-                $row['judul'],
-                $row['isi'],
-                $row['status'],
-                $row['created_at']
-            ]);
-        }
-        fclose($out);
-        exit;
-    }
-
-    // GET /api/admin/aspirasi
-    if ($path === '/api/admin/aspirasi' && $requestMethod === 'GET') {
-        $requireAdminApiAuth();
-        [$where, $params] = $buildAspirasiFilter();
-
-        $page = max(1, (int)($_GET['page'] ?? 1));
-        $limit = max(1, min(100, (int)($_GET['limit'] ?? 10)));
-        $offset = ($page - 1) * $limit;
-
-        $sortMap = [
-            'terbaru' => 'created_at DESC',
-            'terlama' => 'created_at ASC',
-            'nama_asc' => 'nama ASC',
-            'nama_desc' => 'nama DESC',
-            'kategori' => 'kategori ASC, created_at DESC'
-        ];
-        $sortKey = $_GET['sort'] ?? 'terbaru';
-        $orderBy = $sortMap[$sortKey] ?? $sortMap['terbaru'];
-
-        $countStmt = $pdo->prepare("SELECT COUNT(*) FROM aspirasi $where");
-        $countStmt->execute($params);
-        $total = (int)$countStmt->fetchColumn();
-
-        $stmt = $pdo->prepare("SELECT * FROM aspirasi $where ORDER BY $orderBy LIMIT $limit OFFSET $offset");
-        $stmt->execute($params);
-        $rows = $stmt->fetchAll();
-
-        $items = array_map(function ($row) {
-            return [
-                "id" => $row['id'],
-                "nama" => $row['nama'],
-                "nim" => $row['nim'],
-                "fakultas" => $row['fakultas'],
-                "kategori" => $row['kategori'],
-                "judul" => $row['judul'],
-                "isi" => $row['isi'],
-                "status" => $row['status'],
-                "created_at" => formatIsoTimestamp($row['created_at'])
-            ];
-        }, $rows);
-
-        sendJson([
-            "items" => $items,
-            "total" => $total,
-            "page" => $page,
-            "limit" => $limit,
-            "total_pages" => max(1, (int)ceil($total / $limit))
-        ]);
-    }
-
-    // PUT/POST /api/admin/aspirasi/status
-    if ($path === '/api/admin/aspirasi/status' && ($requestMethod === 'PUT' || $requestMethod === 'POST')) {
-        $requireAdminApiAuth();
-        $data = json_decode(file_get_contents('php://input'), true);
-        $id = trim($data['id'] ?? '');
-        $status = trim($data['status'] ?? '');
-        $allowedStatus = ['pending', 'diproses', 'selesai'];
-
-        if ($id === '' || !in_array($status, $allowedStatus)) {
-            sendJson(["detail" => "Invalid id or status"], 422);
-        }
-
-        $stmt = $pdo->prepare("UPDATE aspirasi SET status = ? WHERE id = ?");
-        $stmt->execute([$status, $id]);
-
-        if ($stmt->rowCount() === 0) {
-            $check = $pdo->prepare("SELECT id FROM aspirasi WHERE id = ?");
-            $check->execute([$id]);
-            if (!$check->fetch()) {
-                sendJson(["detail" => "Ticket not found"], 404);
-            }
-        }
-
-        sendJson(["ok" => true, "id" => $id, "status" => $status]);
-    }
-
-    // DELETE /api/admin/aspirasi
-    if ($path === '/api/admin/aspirasi' && $requestMethod === 'DELETE') {
-        $requireAdminApiAuth();
-        $data = json_decode(file_get_contents('php://input'), true);
-        $id = trim($data['id'] ?? ($_GET['id'] ?? ''));
-
-        if ($id === '') {
-            sendJson(["detail" => "Missing ticket id"], 422);
-        }
-
-        $stmt = $pdo->prepare("DELETE FROM aspirasi WHERE id = ?");
-        $stmt->execute([$id]);
-
-        if ($stmt->rowCount() === 0) {
-            sendJson(["detail" => "Ticket not found"], 404);
-        }
-
-        sendJson(["ok" => true, "id" => $id]);
-    }
-
     // If no API endpoint matched
     sendJson(["detail" => "Endpoint not found"], 404);
 }
@@ -540,36 +249,22 @@ if ($path === '/admin/login') {
     exit;
 }
 
-if ($path === '/admin/dashboard') {
-    if (!isset($_SESSION['admin_user'])) {
-        header('Location: /admin/login');
-        exit;
-    }
-
-    // Load statistics for dashboard view
-    $stmtTotal = $pdo->query("SELECT COUNT(*) FROM aspirasi");
-    $totalCount = (int)$stmtTotal->fetchColumn();
-
-    $stmtPending = $pdo->query("SELECT COUNT(*) FROM aspirasi WHERE status = 'pending'");
-    $pendingCount = (int)$stmtPending->fetchColumn();
-
-    $stmtDiproses = $pdo->query("SELECT COUNT(*) FROM aspirasi WHERE status = 'diproses'");
-    $diprosesCount = (int)$stmtDiproses->fetchColumn();
-
-    $stmtSelesai = $pdo->query("SELECT COUNT(*) FROM aspirasi WHERE status = 'selesai'");
-    $selesaiCount = (int)$stmtSelesai->fetchColumn();
-
-    // Filters and Search
+// Helper: build shared filter WHERE clause for admin dashboard & CSV export
+function buildAdminAspirasiFilter() {
     $search = trim($_GET['search'] ?? '');
     $statusFilter = trim($_GET['status'] ?? '');
     $kategoriFilter = trim($_GET['kategori'] ?? '');
+    $fakultasFilter = trim($_GET['fakultas'] ?? '');
+    $dateFrom = trim($_GET['date_from'] ?? '');
+    $dateTo = trim($_GET['date_to'] ?? '');
 
-    $query = "SELECT * FROM aspirasi WHERE 1=1";
+    $where = "WHERE 1=1";
     $params = [];
 
     if ($search !== '') {
-        $query .= " AND (nama LIKE ? OR nim LIKE ? OR judul LIKE ? OR isi LIKE ?)";
+        $where .= " AND (nama LIKE ? OR nim LIKE ? OR judul LIKE ? OR isi LIKE ? OR fakultas LIKE ?)";
         $searchParam = "%$search%";
+        $params[] = $searchParam;
         $params[] = $searchParam;
         $params[] = $searchParam;
         $params[] = $searchParam;
@@ -577,22 +272,134 @@ if ($path === '/admin/dashboard') {
     }
 
     if ($statusFilter !== '') {
-        $query .= " AND status = ?";
+        $where .= " AND status = ?";
         $params[] = $statusFilter;
     }
 
     if ($kategoriFilter !== '') {
-        $query .= " AND kategori = ?";
+        $where .= " AND kategori = ?";
         $params[] = $kategoriFilter;
     }
 
-    $query .= " ORDER BY created_at DESC";
+    if ($fakultasFilter !== '') {
+        $where .= " AND fakultas = ?";
+        $params[] = $fakultasFilter;
+    }
 
-    $stmt = $pdo->prepare($query);
+    if ($dateFrom !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+        $where .= " AND DATE(created_at) >= ?";
+        $params[] = $dateFrom;
+    }
+
+    if ($dateTo !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+        $where .= " AND DATE(created_at) <= ?";
+        $params[] = $dateTo;
+    }
+
+    return [$where, $params];
+}
+
+// Helper: redirect back to /admin/dashboard preserving safe query params
+function redirectAdminDashboard($redirectQuery = '') {
+    $target = '/admin/dashboard';
+    if ($redirectQuery !== '') {
+        $target .= '?' . ltrim($redirectQuery, '?');
+    }
+    header('Location: ' . $target);
+    exit;
+}
+
+if ($path === '/admin/dashboard') {
+    if (!isset($_SESSION['admin_user'])) {
+        header('Location: /admin/login');
+        exit;
+    }
+
+    // Load status summary statistics
+    $summaryRow = $pdo->query("
+        SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+            SUM(CASE WHEN status = 'diproses' THEN 1 ELSE 0 END) AS diproses,
+            SUM(CASE WHEN status = 'selesai' THEN 1 ELSE 0 END) AS selesai
+        FROM aspirasi
+    ")->fetch();
+
+    $totalCount = (int)($summaryRow['total'] ?? 0);
+    $pendingCount = (int)($summaryRow['pending'] ?? 0);
+    $diprosesCount = (int)($summaryRow['diproses'] ?? 0);
+    $selesaiCount = (int)($summaryRow['selesai'] ?? 0);
+
+    // Load ticket classification breakdown by kategori (including 'Lainnya')
+    $kategoriStats = $pdo->query("
+        SELECT
+            kategori,
+            COUNT(*) AS total,
+            SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+            SUM(CASE WHEN status = 'diproses' THEN 1 ELSE 0 END) AS diproses,
+            SUM(CASE WHEN status = 'selesai' THEN 1 ELSE 0 END) AS selesai
+        FROM aspirasi
+        GROUP BY kategori
+        ORDER BY total DESC, kategori ASC
+    ")->fetchAll();
+
+    // Load ticket breakdown by fakultas
+    $fakultasStats = $pdo->query("
+        SELECT
+            fakultas,
+            COUNT(*) AS total
+        FROM aspirasi
+        GROUP BY fakultas
+        ORDER BY total DESC, fakultas ASC
+    ")->fetchAll();
+
+    // Filters and Search
+    $search = trim($_GET['search'] ?? '');
+    $statusFilter = trim($_GET['status'] ?? '');
+    $kategoriFilter = trim($_GET['kategori'] ?? '');
+    $fakultasFilter = trim($_GET['fakultas'] ?? '');
+    $dateFrom = trim($_GET['date_from'] ?? '');
+    $dateTo = trim($_GET['date_to'] ?? '');
+
+    [$where, $params] = buildAdminAspirasiFilter();
+    $stmt = $pdo->prepare("SELECT * FROM aspirasi $where ORDER BY created_at DESC");
     $stmt->execute($params);
     $aspirasiList = $stmt->fetchAll();
 
     require_once __DIR__ . '/views/dashboard.php';
+    exit;
+}
+
+if ($path === '/admin/aspirasi/export' && $requestMethod === 'GET') {
+    if (!isset($_SESSION['admin_user'])) {
+        header('Location: /admin/login');
+        exit;
+    }
+
+    [$where, $params] = buildAdminAspirasiFilter();
+    $stmt = $pdo->prepare("SELECT id, nama, nim, fakultas, kategori, judul, isi, status, created_at FROM aspirasi $where ORDER BY created_at DESC");
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll();
+
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="ticket-aspirasi-' . date('Ymd-His') . '.csv"');
+    $out = fopen('php://output', 'w');
+    fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF)); // UTF-8 BOM for Excel
+    fputcsv($out, ['ID', 'Nama', 'NIM', 'Fakultas', 'Kategori', 'Judul', 'Isi', 'Status', 'Waktu Dikirim']);
+    foreach ($rows as $row) {
+        fputcsv($out, [
+            $row['id'],
+            $row['nama'],
+            $row['nim'],
+            $row['fakultas'],
+            $row['kategori'],
+            $row['judul'],
+            $row['isi'],
+            $row['status'],
+            $row['created_at']
+        ]);
+    }
+    fclose($out);
     exit;
 }
 
@@ -605,15 +412,35 @@ if ($path === '/admin/aspirasi/update-status' && $requestMethod === 'POST') {
 
     $id = $_POST['id'] ?? '';
     $status = $_POST['status'] ?? '';
+    $redirectQuery = trim($_POST['redirect_query'] ?? '');
     $allowedStatus = ['pending', 'diproses', 'selesai'];
 
     if (!empty($id) && in_array($status, $allowedStatus)) {
         $stmt = $pdo->prepare("UPDATE aspirasi SET status = ? WHERE id = ?");
         $stmt->execute([$status, $id]);
+        $_SESSION['flash_message'] = "Status ticket berhasil diperbarui menjadi \"$status\".";
     }
 
-    header('Location: /admin/dashboard');
-    exit;
+    redirectAdminDashboard($redirectQuery);
+}
+
+if ($path === '/admin/aspirasi/delete' && $requestMethod === 'POST') {
+    if (!isset($_SESSION['admin_user'])) {
+        http_response_code(403);
+        echo "Access denied";
+        exit;
+    }
+
+    $id = $_POST['id'] ?? '';
+    $redirectQuery = trim($_POST['redirect_query'] ?? '');
+
+    if (!empty($id)) {
+        $stmt = $pdo->prepare("DELETE FROM aspirasi WHERE id = ?");
+        $stmt->execute([$id]);
+        $_SESSION['flash_message'] = "Ticket aspirasi berhasil dihapus.";
+    }
+
+    redirectAdminDashboard($redirectQuery);
 }
 
 if ($path === '/admin/logout') {
