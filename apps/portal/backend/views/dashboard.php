@@ -1,3 +1,29 @@
+<?php
+$currentQuery = http_build_query(array_filter([
+    'search' => $search ?? '',
+    'status' => $statusFilter ?? '',
+    'kategori' => $kategoriFilter ?? '',
+    'fakultas' => $fakultasFilter ?? '',
+    'date_from' => $dateFrom ?? '',
+    'date_to' => $dateTo ?? '',
+], fn($v) => $v !== ''));
+
+$flashMessage = $_SESSION['flash_message'] ?? '';
+unset($_SESSION['flash_message']);
+
+$buildFilterUrl = function ($overrides = []) use ($search, $statusFilter, $kategoriFilter, $fakultasFilter, $dateFrom, $dateTo) {
+    $params = array_merge([
+        'search' => $search ?? '',
+        'status' => $statusFilter ?? '',
+        'kategori' => $kategoriFilter ?? '',
+        'fakultas' => $fakultasFilter ?? '',
+        'date_from' => $dateFrom ?? '',
+        'date_to' => $dateTo ?? '',
+    ], $overrides);
+    $params = array_filter($params, fn($v) => $v !== '');
+    return '/admin/dashboard' . ($params ? '?' . http_build_query($params) : '');
+};
+?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -5,11 +31,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Dashboard — DPM UB 2026</title>
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f3f4f6; min-height: 100vh; color: #1f2937; }
-        
+
         /* Navbar */
         .navbar {
             background: #1e3a5f;
@@ -20,228 +46,178 @@
             align-items: center;
             border-bottom: 1px solid rgba(255, 255, 255, 0.08);
         }
-        .navbar h1 {
-            font-size: 1.15rem;
-            font-weight: 700;
-            color: #fbbf24;
-            display: flex;
-            align-items: center;
-        }
-        .brand-short {
-            display: none;
-        }
-        .navbar-right {
-            display: flex;
-            align-items: center;
-            gap: 1.25rem;
-            font-size: 0.875rem;
-        }
-        .user-greeting {
-            color: rgba(255, 255, 255, 0.85);
-            font-size: 0.9rem;
-        }
-        .user-greeting b {
-            color: #ffffff;
-        }
+        .navbar h1 { font-size: 1.15rem; font-weight: 700; color: #fbbf24; display: flex; align-items: center; }
+        .brand-short { display: none; }
+        .navbar-right { display: flex; align-items: center; gap: 1rem; font-size: 0.875rem; }
+        .user-greeting { color: rgba(255, 255, 255, 0.85); font-size: 0.9rem; }
+        .user-greeting b { color: #ffffff; }
         .nav-portal {
-            color: #e2e8f0;
-            text-decoration: none;
-            font-weight: 500;
-            font-size: 0.875rem;
-            padding: 0.35rem 0.75rem;
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 6px;
-            transition: all 0.15s ease;
+            color: #e2e8f0; text-decoration: none; font-weight: 500; font-size: 0.85rem;
+            padding: 0.35rem 0.75rem; background: rgba(255, 255, 255, 0.1); border-radius: 6px; transition: background 0.15s;
         }
-        .nav-portal:hover {
-            background: rgba(255, 255, 255, 0.2);
-            color: #ffffff;
-            text-decoration: none;
-        }
-        .portal-text-short {
-            display: none;
-        }
+        .nav-portal:hover { background: rgba(255, 255, 255, 0.2); color: #ffffff; }
+        .portal-text-short { display: none; }
         .btn-logout {
-            padding: 0.4rem 1rem;
-            background: #fee2e2;
-            color: #b91c1c !important;
-            border-radius: 6px;
-            font-weight: 600 !important;
-            font-size: 0.85rem;
-            text-decoration: none !important;
-            transition: background 0.15s;
+            padding: 0.4rem 0.9rem; background: #fee2e2; color: #b91c1c; border-radius: 6px;
+            font-weight: 600; font-size: 0.85rem; text-decoration: none; transition: background 0.15s;
         }
-        .btn-logout:hover {
-            background: #fca5a5;
+        .btn-logout:hover { background: #fca5a5; }
+
+        .container { max-width: 1400px; margin: 1.75rem auto; padding: 0 2rem; }
+
+        .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem; }
+        .top-bar h2 { font-size: 1.25rem; color: #111827; font-weight: 700; }
+        .top-actions { display: flex; gap: 0.6rem; align-items: center; }
+        .btn-export {
+            display: inline-flex; align-items: center; gap: 0.4rem;
+            padding: 0.45rem 0.9rem; background: #059669; color: #fff; border-radius: 6px;
+            font-size: 0.85rem; font-weight: 600; text-decoration: none; transition: background 0.15s;
+        }
+        .btn-export:hover { background: #047857; }
+
+        .flash-banner {
+            background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46;
+            padding: 0.75rem 1rem; border-radius: 8px; margin-bottom: 1.25rem; font-size: 0.875rem; font-weight: 500;
         }
 
-        .container { max-width: 100%; margin: 2rem auto; padding: 0 2rem; }
-        
-        .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
-        .top-bar h2 { font-size: 1.2rem; color: #1f2937; }
+        /* Status KPI Cards */
+        .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1.5rem; }
+        .stat-card {
+            background: #fff; padding: 1rem 1.25rem; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+            text-decoration: none; color: inherit; border: 1px solid transparent; transition: border-color 0.15s, transform 0.15s;
+            display: block;
+        }
+        .stat-card:hover { border-color: #cbd5e1; transform: translateY(-1px); }
+        .stat-card.active { border-color: #1e3a5f; background: #f8fafc; }
+        .stat-card .num { font-size: 1.75rem; font-weight: 700; color: #1e3a5f; }
+        .stat-card .label { font-size: 0.8rem; color: #6b7280; margin-top: 2px; font-weight: 500; }
 
-        /* Stats Cards */
-        .stats { display: flex; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
-        .stat-card { background: #fff; padding: 1rem 1.5rem; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); flex: 1; min-width: 180px; }
-        .stat-card .num { font-size: 1.8rem; font-weight: 700; color: #1e3a5f; }
-        .stat-card .label { font-size: 0.8rem; color: #6b7280; margin-top: 2px; }
+        /* Analytics Breakdown ("Macam-Macam Ticket Masuk") */
+        .analytics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.5rem; }
+        .panel { background: #fff; border-radius: 8px; padding: 1.15rem 1.25rem; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+        .panel-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.9rem; }
+        .panel-header h3 { font-size: 0.95rem; font-weight: 700; color: #111827; }
+        .panel-header span { font-size: 0.75rem; color: #6b7280; }
+        .breakdown-list { display: flex; flex-direction: column; gap: 0.6rem; max-height: 240px; overflow-y: auto; }
+        .breakdown-item {
+            display: block; text-decoration: none; color: inherit; padding: 0.5rem 0.65rem;
+            border-radius: 6px; border: 1px solid #f1f5f9; background: #f8fafc; transition: all 0.15s;
+        }
+        .breakdown-item:hover { border-color: #cbd5e1; background: #f1f5f9; }
+        .breakdown-item.active { border-color: #1e3a5f; background: #eff6ff; }
+        .breakdown-top { display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem; margin-bottom: 0.35rem; gap: 0.5rem; }
+        .breakdown-name { font-weight: 600; color: #1f2937; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .breakdown-meta { font-size: 0.75rem; color: #4b5563; white-space: nowrap; }
+        .bar-track { height: 7px; width: 100%; background: #e5e7eb; border-radius: 999px; overflow: hidden; display: flex; }
+        .bar-pending { background: #f59e0b; height: 100%; }
+        .bar-diproses { background: #0284c7; height: 100%; }
+        .bar-selesai { background: #059669; height: 100%; }
+        .bar-fakultas { background: #1e3a5f; height: 100%; }
 
         /* Filter Panel */
-        .filters { background: #fff; padding: 1rem; border-radius: 8px; margin-bottom: 1.5rem; display: flex; gap: 1rem; flex-wrap: wrap; box-shadow: 0 1px 3px rgba(0,0,0,0.1); align-items: center; }
-        .filters select, .filters input { padding: 0.4rem 0.75rem; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.875rem; background: #fff; color: #374151; }
-        .filters label { font-size: 0.875rem; color: #374151; display: flex; align-items: center; gap: 0.4rem; }
-        .filters button { padding: 0.4rem 0.75rem; background: #1e3a5f; color: #fff; border: none; border-radius: 6px; font-size: 0.875rem; cursor: pointer; }
-        .filters button:hover { background: #1e40af; }
-        .filters a { padding: 0.4rem 0.75rem; font-size: 0.875rem; color: #6b7280; text-decoration: none; }
-        .filters a:hover { text-decoration: underline; }
+        .filters {
+            background: #fff; padding: 1rem; border-radius: 8px; margin-bottom: 1.5rem;
+            display: flex; gap: 0.75rem; flex-wrap: wrap; box-shadow: 0 1px 3px rgba(0,0,0,0.08); align-items: center;
+        }
+        .filters select, .filters input {
+            padding: 0.42rem 0.65rem; border: 1px solid #d1d5db; border-radius: 6px;
+            font-size: 0.84rem; background: #fff; color: #374151;
+        }
+        .filters label { font-size: 0.82rem; color: #374151; display: flex; align-items: center; gap: 0.35rem; font-weight: 500; }
+        .filters button {
+            padding: 0.44rem 0.85rem; background: #1e3a5f; color: #fff; border: none;
+            border-radius: 6px; font-size: 0.84rem; font-weight: 600; cursor: pointer;
+        }
+        .filters button:hover { background: #172e4d; }
+        .filters a.reset-link { padding: 0.42rem 0.65rem; font-size: 0.84rem; color: #6b7280; text-decoration: none; }
+        .filters a.reset-link:hover { text-decoration: underline; color: #111827; }
 
         /* Table Card */
-        .card { background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); overflow-x: auto; margin-bottom: 2rem; }
-        table { width: 100%; border-collapse: collapse; min-width: 900px; }
-        th { background: #f9fafb; padding: 0.75rem 1rem; text-align: left; font-size: 0.8rem; color: #6b7280; text-transform: uppercase; border-bottom: 1px solid #e5e7eb; }
-        td { padding: 0.875rem 1rem; font-size: 0.875rem; color: #374151; border-bottom: 1px solid #f3f4f6; vertical-align: top; word-break: break-word; }
+        .card { background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); overflow-x: auto; margin-bottom: 2rem; }
+        table { width: 100%; border-collapse: collapse; min-width: 1020px; }
+        th { background: #f9fafb; padding: 0.75rem 0.9rem; text-align: left; font-size: 0.75rem; color: #6b7280; text-transform: uppercase; border-bottom: 1px solid #e5e7eb; letter-spacing: 0.03em; }
+        td { padding: 0.85rem 0.9rem; font-size: 0.85rem; color: #374151; border-bottom: 1px solid #f3f4f6; vertical-align: top; word-break: break-word; }
         tr:last-child td { border-bottom: none; }
         tr:hover td { background: #f9fafb; }
-        
-        .empty { text-align: center; padding: 3rem; color: #9ca3af; }
-        .student-info { display: flex; flex-direction: column; gap: 0.2rem; }
-        .student-name { font-weight: 600; color: #111827; }
-        .student-nim { color: #4b5563; font-size: 0.8rem; }
-        
-        .category-badge { display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: 600; background: #f3f4f6; color: #4b5563; border: 1px solid #e5e7eb; }
-        .aspiration-title { font-weight: 600; color: #1f2937; margin-bottom: 0.25rem; }
-        .aspiration-text { color: #4b5563; font-size: 0.85rem; line-height: 1.4; white-space: pre-wrap; }
 
-        /* Pagination Styling matching WebDPM */
+        .empty { text-align: center; padding: 3rem; color: #9ca3af; }
+        .student-info { display: flex; flex-direction: column; gap: 0.15rem; }
+        .student-name { font-weight: 600; color: #111827; }
+        .student-nim { color: #6b7280; font-size: 0.78rem; }
+
+        .category-badge { display: inline-block; padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; }
+        .aspiration-title { font-weight: 600; color: #111827; margin-bottom: 0.2rem; }
+        .aspiration-text {
+            color: #4b5563; font-size: 0.82rem; line-height: 1.4;
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+        }
+
+        .status-select {
+            padding: 0.3rem 0.5rem; border-radius: 6px; font-size: 0.78rem; font-weight: 600; cursor: pointer; border: 1px solid;
+        }
+        .status-pending { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+        .status-diproses { background: #e0f2fe; color: #075985; border-color: #7dd3fc; }
+        .status-selesai { background: #d1fae5; color: #065f46; border-color: #6ee7b7; }
+
+        .action-group { display: flex; gap: 0.35rem; align-items: center; }
+        .btn-sm {
+            padding: 0.3rem 0.55rem; border-radius: 5px; font-size: 0.75rem; font-weight: 600;
+            cursor: pointer; border: 1px solid #d1d5db; background: #fff; color: #374151;
+        }
+        .btn-sm:hover { background: #f3f4f6; }
+        .btn-del { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+        .btn-del:hover { background: #fee2e2; }
+
+        /* Pagination */
         .pagination-container { display: flex; justify-content: space-between; align-items: center; padding: 1rem; background: #fff; border-top: 1px solid #e5e7eb; }
         .pagination-left { display: flex; align-items: center; gap: 1rem; }
-        .pagination-info { font-size: 0.875rem; color: #6b7280; }
-        .pagination-size { font-size: 0.875rem; color: #4b5563; }
-        .pagination-size select { padding: 0.25rem 0.5rem; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.875rem; margin-left: 0.25rem; background: #fff; color: #374151; }
+        .pagination-info { font-size: 0.84rem; color: #6b7280; }
+        .pagination-size { font-size: 0.84rem; color: #4b5563; }
+        .pagination-size select { padding: 0.25rem 0.5rem; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.84rem; margin-left: 0.25rem; background: #fff; color: #374151; }
         .pagination-buttons { display: flex; align-items: center; gap: 0.25rem; }
-        .pagination-btn { display: inline-flex; align-items: center; justify-content: center; padding: 0.35rem 0.75rem; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #374151; font-size: 0.875rem; cursor: pointer; height: 32px; min-width: 32px; transition: all 0.2s ease; }
+        .pagination-btn { display: inline-flex; align-items: center; justify-content: center; padding: 0.35rem 0.75rem; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #374151; font-size: 0.84rem; cursor: pointer; height: 32px; min-width: 32px; }
         .pagination-btn:hover { background: #f9fafb; }
         .pagination-btn.active { background: #1e3a5f; color: #fff; border-color: #1e3a5f; }
         .pagination-btn.disabled { background: #f3f4f6; color: #9ca3af; cursor: not-allowed; border-color: #e5e7eb; }
 
-        @media (max-width: 768px) {
-            .navbar {
-                padding: 0.75rem 1rem;
-                flex-direction: row;
-                flex-wrap: nowrap;
-                gap: 0.5rem;
-                align-items: center;
-                text-align: left;
-            }
-            .navbar h1 {
-                font-size: 0.95rem;
-                white-space: nowrap;
-                flex-shrink: 0;
-            }
-            .navbar-right {
-                gap: 0.6rem;
-                flex-shrink: 0;
-                align-items: center;
-            }
-            .user-greeting {
-                display: none; /* Sembunyikan "Halo, admin" di mobile sama seperti Baleg */
-            }
-            .portal-text-full {
-                display: none;
-            }
-            .portal-text-short {
-                display: inline;
-                font-size: 0.825rem;
-            }
-            .nav-portal {
-                padding: 0.3rem 0.65rem;
-            }
-            .btn-logout {
-                padding: 0.3rem 0.7rem;
-                font-size: 0.775rem !important;
-            }
-            .container {
-                margin: 1rem auto;
-                padding: 0 0.75rem;
-            }
-            .top-bar {
-                margin-bottom: 1rem;
-            }
-            .top-bar h2 {
-                font-size: 1.15rem;
-            }
-            .stats {
-                display: grid;
-                grid-template-columns: repeat(2, 1fr);
-                gap: 0.5rem;
-            }
-            .stat-card {
-                min-width: unset;
-                padding: 0.75rem;
-            }
-            .stat-card:first-child {
-                grid-column: span 2;
-            }
-            .stat-card .num {
-                font-size: 1.3rem;
-            }
-            .stat-card .label {
-                font-size: 0.75rem;
-            }
-            .filters {
-                flex-direction: column;
-                align-items: stretch;
-                gap: 0.5rem;
-                padding: 0.75rem;
-            }
-            .filters select, .filters input, .filters button, .filters a {
-                width: 100%;
-                text-align: center;
-                margin-left: 0 !important;
-            }
-            .pagination-container {
-                flex-direction: column;
-                gap: 1rem;
-                align-items: center;
-                text-align: center;
-            }
-            .pagination-left {
-                flex-direction: column;
-                gap: 0.5rem;
-            }
-            .pagination-buttons {
-                justify-content: center;
-                width: 100%;
-                flex-wrap: wrap;
-            }
+        /* Detail Modal */
+        .modal-backdrop {
+            display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6);
+            z-index: 100; align-items: center; justify-content: center; padding: 1rem;
+        }
+        .modal-backdrop.open { display: flex; }
+        .modal-box {
+            background: #fff; border-radius: 10px; max-width: 640px; width: 100%;
+            padding: 1.5rem; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.2); position: relative;
+        }
+        .modal-close {
+            position: absolute; right: 1rem; top: 1rem; border: none; background: #f3f4f6;
+            width: 30px; height: 30px; border-radius: 999px; font-size: 1.1rem; cursor: pointer; color: #4b5563;
+        }
+        .modal-close:hover { background: #e5e7eb; }
+        .modal-meta { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; font-size: 0.8rem; color: #6b7280; margin: 0.6rem 0 1rem; }
+        .modal-body {
+            background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 1rem;
+            font-size: 0.88rem; line-height: 1.55; color: #1f2937; white-space: pre-wrap; max-height: 280px; overflow-y: auto;
         }
 
+        @media (max-width: 900px) {
+            .stats { grid-template-columns: repeat(2, 1fr); }
+            .analytics-grid { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 768px) {
+            .navbar { padding: 0.75rem 1rem; }
+            .navbar h1 { font-size: 0.95rem; }
+            .user-greeting, .portal-text-full { display: none; }
+            .portal-text-short { display: inline; }
+            .container { margin: 1rem auto; padding: 0 0.75rem; }
+            .filters { flex-direction: column; align-items: stretch; }
+            .filters select, .filters input, .filters button, .filters a.reset-link { width: 100%; }
+            .pagination-container { flex-direction: column; gap: 0.75rem; }
+        }
         @media (max-width: 420px) {
-            .navbar {
-                padding: 0.65rem 0.75rem;
-            }
-            .navbar h1 {
-                font-size: 0.875rem;
-            }
-            .brand-full {
-                display: none;
-            }
-            .brand-short {
-                display: inline;
-            }
-            .navbar-right {
-                gap: 0.45rem;
-            }
-            .nav-portal {
-                padding: 0.25rem 0.5rem;
-            }
-            .portal-text-short {
-                font-size: 0.8rem;
-            }
-            .btn-logout {
-                padding: 0.25rem 0.55rem;
-                font-size: 0.75rem !important;
-            }
+            .brand-full { display: none; }
+            .brand-short { display: inline; }
         }
     </style>
 </head>
@@ -264,60 +240,149 @@
 
 <div class="container">
     <div class="top-bar">
-        <h2>Daftar Aspirasi Mahasiswa</h2>
+        <h2>Dashboard Ticket Aspirasi Mahasiswa</h2>
+        <div class="top-actions">
+            <a href="/admin/aspirasi/export<?= $currentQuery ? '?' . htmlspecialchars($currentQuery) : '' ?>" class="btn-export">
+                Export CSV
+            </a>
+        </div>
     </div>
 
-    <!-- Stats Section grouped by Category -->
-    <?php
-    $stmtTotal = $pdo->query("SELECT COUNT(*) FROM aspirasi");
-    $totalCount = (int)$stmtTotal->fetchColumn();
+    <?php if ($flashMessage !== ''): ?>
+        <div class="flash-banner"><?= htmlspecialchars($flashMessage) ?></div>
+    <?php endif; ?>
 
-    $stmtAkademik = $pdo->query("SELECT COUNT(*) FROM aspirasi WHERE kategori = 'Akademik'");
-    $akademikCount = (int)$stmtAkademik->fetchColumn();
-
-    $stmtFasilitas = $pdo->query("SELECT COUNT(*) FROM aspirasi WHERE kategori = 'Fasilitas'");
-    $fasilitasCount = (int)$stmtFasilitas->fetchColumn();
-
-    $stmtKebijakan = $pdo->query("SELECT COUNT(*) FROM aspirasi WHERE kategori = 'Kebijakan'");
-    $kebijakanCount = (int)$stmtKebijakan->fetchColumn();
-
-    $stmtKesejahteraan = $pdo->query("SELECT COUNT(*) FROM aspirasi WHERE kategori = 'Kesejahteraan'");
-    $kesejahteraanCount = (int)$stmtKesejahteraan->fetchColumn();
-    ?>
+    <!-- Status KPI Cards -->
     <div class="stats">
-        <div class="stat-card">
+        <a href="<?= htmlspecialchars($buildFilterUrl(['status' => ''])) ?>" class="stat-card <?= ($statusFilter ?? '') === '' ? 'active' : '' ?>">
             <div class="num"><?= $totalCount ?></div>
-            <div class="label">Total Aspirasi</div>
+            <div class="label">Total Ticket Masuk</div>
+        </a>
+        <a href="<?= htmlspecialchars($buildFilterUrl(['status' => 'pending'])) ?>" class="stat-card <?= ($statusFilter ?? '') === 'pending' ? 'active' : '' ?>">
+            <div class="num" style="color: #d97706;"><?= $pendingCount ?></div>
+            <div class="label">Pending (Menunggu)</div>
+        </a>
+        <a href="<?= htmlspecialchars($buildFilterUrl(['status' => 'diproses'])) ?>" class="stat-card <?= ($statusFilter ?? '') === 'diproses' ? 'active' : '' ?>">
+            <div class="num" style="color: #0284c7;"><?= $diprosesCount ?></div>
+            <div class="label">Diproses</div>
+        </a>
+        <a href="<?= htmlspecialchars($buildFilterUrl(['status' => 'selesai'])) ?>" class="stat-card <?= ($statusFilter ?? '') === 'selesai' ? 'active' : '' ?>">
+            <div class="num" style="color: #059669;"><?= $selesaiCount ?></div>
+            <div class="label">Selesai</div>
+        </a>
+    </div>
+
+    <!-- Ticket Classification Panels -->
+    <div class="analytics-grid">
+        <div class="panel">
+            <div class="panel-header">
+                <h3>Macam Ticket per Kategori</h3>
+                <span>Klik untuk filter</span>
+            </div>
+            <div class="breakdown-list">
+                <?php if (empty($kategoriStats)): ?>
+                    <div style="font-size: 0.82rem; color: #9ca3af;">Belum ada data kategori.</div>
+                <?php else: ?>
+                    <?php $safeTotal = max(1, $totalCount); ?>
+                    <?php foreach ($kategoriStats as $kat): ?>
+                        <?php
+                        $kTotal = (int)$kat['total'];
+                        $pPct = $kTotal > 0 ? ((int)$kat['pending'] / $kTotal) * 100 : 0;
+                        $dPct = $kTotal > 0 ? ((int)$kat['diproses'] / $kTotal) * 100 : 0;
+                        $sPct = $kTotal > 0 ? ((int)$kat['selesai'] / $kTotal) * 100 : 0;
+                        $pctAll = round(($kTotal / $safeTotal) * 100);
+                        $isActiveKat = ($kategoriFilter ?? '') === $kat['kategori'];
+                        $nextKat = $isActiveKat ? '' : $kat['kategori'];
+                        ?>
+                        <a href="<?= htmlspecialchars($buildFilterUrl(['kategori' => $nextKat])) ?>" class="breakdown-item <?= $isActiveKat ? 'active' : '' ?>">
+                            <div class="breakdown-top">
+                                <span class="breakdown-name"><?= htmlspecialchars($kat['kategori']) ?></span>
+                                <span class="breakdown-meta">
+                                    <b><?= $kTotal ?></b> (<?= $pctAll ?>%) ·
+                                    <span style="color:#d97706"><?= (int)$kat['pending'] ?>P</span> /
+                                    <span style="color:#0284c7"><?= (int)$kat['diproses'] ?>D</span> /
+                                    <span style="color:#059669"><?= (int)$kat['selesai'] ?>S</span>
+                                </span>
+                            </div>
+                            <div class="bar-track">
+                                <div class="bar-pending" style="width: <?= $pPct ?>%"></div>
+                                <div class="bar-diproses" style="width: <?= $dPct ?>%"></div>
+                                <div class="bar-selesai" style="width: <?= $sPct ?>%"></div>
+                            </div>
+                        </a>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </div>
         </div>
-        <div class="stat-card">
-            <div class="num" style="color: #2563eb;"><?= $akademikCount ?></div>
-            <div class="label">Akademik</div>
-        </div>
-        <div class="stat-card">
-            <div class="num" style="color: #d97706;"><?= $fasilitasCount ?></div>
-            <div class="label">Fasilitas</div>
-        </div>
-        <div class="stat-card">
-            <div class="num" style="color: #059669;"><?= $kebijakanCount ?></div>
-            <div class="label">Kebijakan</div>
-        </div>
-        <div class="stat-card">
-            <div class="num" style="color: #7c3aed;"><?= $kesejahteraanCount ?></div>
-            <div class="label">Kesejahteraan</div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <h3>Asal Fakultas Pengirim</h3>
+                <span>Klik untuk filter</span>
+            </div>
+            <div class="breakdown-list">
+                <?php if (empty($fakultasStats)): ?>
+                    <div style="font-size: 0.82rem; color: #9ca3af;">Belum ada data fakultas.</div>
+                <?php else: ?>
+                    <?php $maxFak = max(1, (int)$fakultasStats[0]['total']); ?>
+                    <?php foreach ($fakultasStats as $fak): ?>
+                        <?php
+                        $fTotal = (int)$fak['total'];
+                        $fWidth = round(($fTotal / $maxFak) * 100);
+                        $isActiveFak = ($fakultasFilter ?? '') === $fak['fakultas'];
+                        $nextFak = $isActiveFak ? '' : $fak['fakultas'];
+                        ?>
+                        <a href="<?= htmlspecialchars($buildFilterUrl(['fakultas' => $nextFak])) ?>" class="breakdown-item <?= $isActiveFak ? 'active' : '' ?>">
+                            <div class="breakdown-top">
+                                <span class="breakdown-name"><?= htmlspecialchars($fak['fakultas']) ?></span>
+                                <span class="breakdown-meta"><b><?= $fTotal ?></b> ticket</span>
+                            </div>
+                            <div class="bar-track">
+                                <div class="bar-fakultas" style="width: <?= $fWidth ?>%"></div>
+                            </div>
+                        </a>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </div>
         </div>
     </div>
 
-    <!-- Filter & Sort & Search matching WebDPM style -->
+    <!-- Filter & Search -->
     <form method="GET" action="/admin/dashboard" class="filters">
         <label>Kategori:
             <select name="kategori" onchange="this.form.submit()">
-                <option value="">Semua Kategori</option>
-                <option value="Akademik" <?= ($_GET['kategori'] ?? '') === 'Akademik' ? 'selected' : '' ?>>Akademik</option>
-                <option value="Fasilitas" <?= ($_GET['kategori'] ?? '') === 'Fasilitas' ? 'selected' : '' ?>>Fasilitas</option>
-                <option value="Kebijakan" <?= ($_GET['kategori'] ?? '') === 'Kebijakan' ? 'selected' : '' ?>>Kebijakan</option>
-                <option value="Kesejahteraan" <?= ($_GET['kategori'] ?? '') === 'Kesejahteraan' ? 'selected' : '' ?>>Kesejahteraan</option>
-                <option value="Lainnya" <?= ($_GET['kategori'] ?? '') === 'Lainnya' ? 'selected' : '' ?>>Lainnya</option>
+                <option value="">Semua</option>
+                <?php foreach (['Akademik', 'Fasilitas', 'Kebijakan', 'Kesejahteraan', 'Lainnya'] as $katOpt): ?>
+                    <option value="<?= $katOpt ?>" <?= ($kategoriFilter ?? '') === $katOpt ? 'selected' : '' ?>><?= $katOpt ?></option>
+                <?php endforeach; ?>
             </select>
+        </label>
+
+        <label>Status:
+            <select name="status" onchange="this.form.submit()">
+                <option value="">Semua</option>
+                <option value="pending" <?= ($statusFilter ?? '') === 'pending' ? 'selected' : '' ?>>Pending</option>
+                <option value="diproses" <?= ($statusFilter ?? '') === 'diproses' ? 'selected' : '' ?>>Diproses</option>
+                <option value="selesai" <?= ($statusFilter ?? '') === 'selesai' ? 'selected' : '' ?>>Selesai</option>
+            </select>
+        </label>
+
+        <label>Fakultas:
+            <select name="fakultas" onchange="this.form.submit()" style="max-width: 190px;">
+                <option value="">Semua Fakultas</option>
+                <?php foreach ($fakultasStats as $fak): ?>
+                    <option value="<?= htmlspecialchars($fak['fakultas']) ?>" <?= ($fakultasFilter ?? '') === $fak['fakultas'] ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($fak['fakultas']) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+
+        <label>Dari:
+            <input type="date" name="date_from" value="<?= htmlspecialchars($dateFrom ?? '') ?>" onchange="this.form.submit()">
+        </label>
+        <label>Sampai:
+            <input type="date" name="date_to" value="<?= htmlspecialchars($dateTo ?? '') ?>" onchange="this.form.submit()">
         </label>
 
         <label>Urutkan:
@@ -327,13 +392,13 @@
                 <option value="nama_asc">Nama (A-Z)</option>
                 <option value="nama_desc">Nama (Z-A)</option>
                 <option value="kategori">Kategori</option>
+                <option value="status">Status</option>
             </select>
         </label>
 
-        <button type="submit" style="display:none;">Filter</button>
-        <a href="/admin/dashboard">Reset</a>
-
-        <input type="text" id="tableSearch" placeholder="Cari Nama, NIM, Judul, Kategori..." style="margin-left: auto;" onkeydown="if(event.key === 'Enter') event.preventDefault();">
+        <input type="text" name="search" id="tableSearch" value="<?= htmlspecialchars($search ?? '') ?>" placeholder="Cari Nama, NIM, Judul, Isi..." style="margin-left: auto; min-width: 210px;">
+        <button type="submit">Terapkan</button>
+        <a href="/admin/dashboard" class="reset-link">Reset</a>
     </form>
 
     <!-- Table Listing -->
@@ -341,21 +406,28 @@
         <table>
             <thead>
                 <tr>
-                    <th style="width: 5%">No</th>
-                    <th style="width: 20%">Mahasiswa</th>
-                    <th style="width: 15%">Fakultas</th>
-                    <th style="width: 15%">Kategori</th>
-                    <th style="width: 30%">Aspirasi</th>
-                    <th style="width: 15%">Waktu Dikirim</th>
+                    <th style="width: 4%">No</th>
+                    <th style="width: 16%">Mahasiswa</th>
+                    <th style="width: 14%">Fakultas</th>
+                    <th style="width: 10%">Kategori</th>
+                    <th style="width: 26%">Ticket Aspirasi</th>
+                    <th style="width: 12%">Status</th>
+                    <th style="width: 11%">Waktu</th>
+                    <th style="width: 7%">Aksi</th>
                 </tr>
             </thead>
             <tbody>
             <?php if (empty($aspirasiList)): ?>
-                <tr><td colspan="6" class="empty">Tidak ada aspirasi mahasiswa.</td></tr>
+                <tr><td colspan="8" class="empty">Tidak ada ticket aspirasi yang sesuai filter.</td></tr>
             <?php else: ?>
                 <?php foreach ($aspirasiList as $index => $aspirasi): ?>
-                <tr data-nama="<?= htmlspecialchars(strtolower($aspirasi['nama'])) ?>" 
-                    data-kategori="<?= htmlspecialchars(strtolower($aspirasi['kategori'])) ?>" 
+                <?php
+                $st = $aspirasi['status'] ?? 'pending';
+                $statusClass = $st === 'selesai' ? 'status-selesai' : ($st === 'diproses' ? 'status-diproses' : 'status-pending');
+                ?>
+                <tr data-nama="<?= htmlspecialchars(strtolower($aspirasi['nama'])) ?>"
+                    data-kategori="<?= htmlspecialchars(strtolower($aspirasi['kategori'])) ?>"
+                    data-status="<?= htmlspecialchars(strtolower($st)) ?>"
                     data-created-at="<?= htmlspecialchars($aspirasi['created_at']) ?>">
                     <td><?= $index + 1 ?></td>
                     <td>
@@ -365,14 +437,41 @@
                         </div>
                     </td>
                     <td><?= htmlspecialchars($aspirasi['fakultas']) ?></td>
-                    <td>
-                        <span class="category-badge"><?= htmlspecialchars($aspirasi['kategori']) ?></span>
-                    </td>
+                    <td><span class="category-badge"><?= htmlspecialchars($aspirasi['kategori']) ?></span></td>
                     <td>
                         <div class="aspiration-title"><?= htmlspecialchars($aspirasi['judul']) ?></div>
                         <div class="aspiration-text"><?= htmlspecialchars($aspirasi['isi']) ?></div>
                     </td>
+                    <td>
+                        <form method="POST" action="/admin/aspirasi/update-status">
+                            <input type="hidden" name="id" value="<?= htmlspecialchars($aspirasi['id']) ?>">
+                            <input type="hidden" name="redirect_query" value="<?= htmlspecialchars($currentQuery) ?>">
+                            <select name="status" class="status-select <?= $statusClass ?>" onchange="this.form.submit()">
+                                <option value="pending" <?= $st === 'pending' ? 'selected' : '' ?>>Pending</option>
+                                <option value="diproses" <?= $st === 'diproses' ? 'selected' : '' ?>>Diproses</option>
+                                <option value="selesai" <?= $st === 'selesai' ? 'selected' : '' ?>>Selesai</option>
+                            </select>
+                        </form>
+                    </td>
                     <td><?= date('d M Y, H:i', strtotime($aspirasi['created_at'])) ?></td>
+                    <td>
+                        <div class="action-group">
+                            <button type="button" class="btn-sm btn-detail"
+                                data-judul="<?= htmlspecialchars($aspirasi['judul']) ?>"
+                                data-nama="<?= htmlspecialchars($aspirasi['nama']) ?>"
+                                data-nim="<?= htmlspecialchars($aspirasi['nim']) ?>"
+                                data-fakultas="<?= htmlspecialchars($aspirasi['fakultas']) ?>"
+                                data-kategori="<?= htmlspecialchars($aspirasi['kategori']) ?>"
+                                data-status="<?= htmlspecialchars(strtoupper($st)) ?>"
+                                data-waktu="<?= htmlspecialchars(date('d M Y, H:i', strtotime($aspirasi['created_at']))) ?>"
+                                data-isi="<?= htmlspecialchars($aspirasi['isi']) ?>">Detail</button>
+                            <form method="POST" action="/admin/aspirasi/delete" onsubmit="return confirm('Yakin ingin menghapus ticket ini?')">
+                                <input type="hidden" name="id" value="<?= htmlspecialchars($aspirasi['id']) ?>">
+                                <input type="hidden" name="redirect_query" value="<?= htmlspecialchars($currentQuery) ?>">
+                                <button type="submit" class="btn-sm btn-del">Hapus</button>
+                            </form>
+                        </div>
+                    </td>
                 </tr>
                 <?php endforeach; ?>
             <?php endif; ?>
@@ -381,8 +480,44 @@
     </div>
 </div>
 
+<!-- Detail Modal -->
+<div class="modal-backdrop" id="detailModal">
+    <div class="modal-box">
+        <button type="button" class="modal-close" id="modalClose">&times;</button>
+        <span class="category-badge" id="mKategori"></span>
+        <span class="category-badge" id="mStatus" style="margin-left: 0.35rem;"></span>
+        <h3 id="mJudul" style="margin-top: 0.65rem; font-size: 1.1rem; color: #111827;"></h3>
+        <div class="modal-meta">
+            <span><b id="mNama"></b> (NIM: <span id="mNim"></span>)</span>
+            <span id="mFakultas"></span>
+            <span id="mWaktu"></span>
+        </div>
+        <div class="modal-body" id="mIsi"></div>
+    </div>
+</div>
+
 <script>
 document.addEventListener('DOMContentLoaded', function() {
+    // Detail modal handlers
+    const modal = document.getElementById('detailModal');
+    const modalClose = document.getElementById('modalClose');
+    document.querySelectorAll('.btn-detail').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.getElementById('mJudul').textContent = btn.dataset.judul || '';
+            document.getElementById('mNama').textContent = btn.dataset.nama || '';
+            document.getElementById('mNim').textContent = btn.dataset.nim || '';
+            document.getElementById('mFakultas').textContent = btn.dataset.fakultas || '';
+            document.getElementById('mKategori').textContent = btn.dataset.kategori || '';
+            document.getElementById('mStatus').textContent = btn.dataset.status || '';
+            document.getElementById('mWaktu').textContent = btn.dataset.waktu || '';
+            document.getElementById('mIsi').textContent = btn.dataset.isi || '';
+            modal.classList.add('open');
+        });
+    });
+    modalClose.addEventListener('click', () => modal.classList.remove('open'));
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open'); });
+
+    // Table pagination, sorting & instant search
     const table = document.querySelector('table');
     if (!table) return;
 
@@ -394,7 +529,6 @@ document.addEventListener('DOMContentLoaded', function() {
     let currentPage = 1;
     let filteredRows = [...rows];
 
-    // Create pagination container
     const card = table.closest('.card');
     const paginationContainer = document.createElement('div');
     paginationContainer.className = 'pagination-container';
@@ -406,50 +540,30 @@ document.addEventListener('DOMContentLoaded', function() {
     function sortRows() {
         const sortBy = sortSelect.value;
         filteredRows.sort((a, b) => {
-            if (sortBy === 'terbaru') {
-                return new Date(b.getAttribute('data-created-at')) - new Date(a.getAttribute('data-created-at'));
-            }
-            if (sortBy === 'terlama') {
-                return new Date(a.getAttribute('data-created-at')) - new Date(b.getAttribute('data-created-at'));
-            }
-            if (sortBy === 'nama_asc') {
-                return a.getAttribute('data-nama').localeCompare(b.getAttribute('data-nama'));
-            }
-            if (sortBy === 'nama_desc') {
-                return b.getAttribute('data-nama').localeCompare(a.getAttribute('data-nama'));
-            }
-            if (sortBy === 'kategori') {
-                return a.getAttribute('data-kategori').localeCompare(b.getAttribute('data-kategori'));
-            }
+            if (sortBy === 'terbaru') return new Date(b.dataset.createdAt) - new Date(a.dataset.createdAt);
+            if (sortBy === 'terlama') return new Date(a.dataset.createdAt) - new Date(b.dataset.createdAt);
+            if (sortBy === 'nama_asc') return a.dataset.nama.localeCompare(b.dataset.nama);
+            if (sortBy === 'nama_desc') return b.dataset.nama.localeCompare(a.dataset.nama);
+            if (sortBy === 'kategori') return a.dataset.kategori.localeCompare(b.dataset.kategori);
+            if (sortBy === 'status') return a.dataset.status.localeCompare(b.dataset.status);
             return 0;
         });
     }
 
     function updateTable() {
-        // Sort first
         sortRows();
-
         const totalItems = filteredRows.length;
         const totalPages = Math.ceil(totalItems / itemsPerPage) || 1;
-
         if (currentPage > totalPages) currentPage = totalPages;
         if (currentPage < 1) currentPage = 1;
 
-        // Hide all rows
         rows.forEach(row => row.style.display = 'none');
-
-        // Show matching rows for current page
         const start = (currentPage - 1) * itemsPerPage;
         const end = start + itemsPerPage;
-        
+
         filteredRows.slice(start, end).forEach((row, index) => {
             row.style.display = '';
-            // Update No column
-            const noCell = row.cells[0];
-            if (noCell) {
-                noCell.textContent = start + index + 1;
-            }
-            // Append back to tbody in sorted order
+            if (row.cells[0]) row.cells[0].textContent = start + index + 1;
             tbody.appendChild(row);
         });
 
@@ -471,7 +585,6 @@ document.addEventListener('DOMContentLoaded', function() {
         info.innerHTML = `Menampilkan <b>${startItem}-${endItem}</b> dari <b>${totalItems}</b> data`;
         leftDiv.appendChild(info);
 
-        // Entries size selector
         const sizeDiv = document.createElement('div');
         sizeDiv.className = 'pagination-size';
         sizeDiv.innerHTML = 'Tampilkan: ' +
@@ -481,55 +594,41 @@ document.addEventListener('DOMContentLoaded', function() {
                 `<option value="15" ${itemsPerPage === 15 ? 'selected' : ''}>15</option>` +
                 `<option value="20" ${itemsPerPage === 20 ? 'selected' : ''}>20</option>` +
             `</select> data`;
-        
         leftDiv.appendChild(sizeDiv);
         paginationContainer.appendChild(leftDiv);
 
         const buttonsDiv = document.createElement('div');
         buttonsDiv.className = 'pagination-buttons';
 
-        // Prev Button
         const prevBtn = document.createElement('button');
+        prevBtn.type = 'button';
         prevBtn.className = `pagination-btn ${currentPage === 1 ? 'disabled' : ''}`;
-        prevBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><polyline points="15 18 9 12 15 6"></polyline></svg>';
+        prevBtn.textContent = '<';
         prevBtn.disabled = currentPage === 1;
-        prevBtn.addEventListener('click', function(e) {
-            e.preventDefault();
-            currentPage--;
-            updateTable();
-        });
+        prevBtn.addEventListener('click', () => { currentPage--; updateTable(); });
         buttonsDiv.appendChild(prevBtn);
 
-        // Page Number Buttons
         for (let i = 1; i <= totalPages; i++) {
             const pageBtn = document.createElement('button');
+            pageBtn.type = 'button';
             pageBtn.className = `pagination-btn ${i === currentPage ? 'active' : ''}`;
             pageBtn.textContent = i;
-            pageBtn.addEventListener('click', function(e) {
-                e.preventDefault();
-                currentPage = i;
-                updateTable();
-            });
+            pageBtn.addEventListener('click', () => { currentPage = i; updateTable(); });
             buttonsDiv.appendChild(pageBtn);
         }
 
-        // Next Button
         const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
         nextBtn.className = `pagination-btn ${currentPage === totalPages ? 'disabled' : ''}`;
-        nextBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><polyline points="9 18 15 12 9 6"></polyline></svg>';
+        nextBtn.textContent = '>';
         nextBtn.disabled = currentPage === totalPages;
-        nextBtn.addEventListener('click', function(e) {
-            e.preventDefault();
-            currentPage++;
-            updateTable();
-        });
+        nextBtn.addEventListener('click', () => { currentPage++; updateTable(); });
         buttonsDiv.appendChild(nextBtn);
 
         paginationContainer.appendChild(buttonsDiv);
 
-        // Listen for itemsPerPage change
         document.getElementById('pageSizeSelect').addEventListener('change', function() {
-            itemsPerPage = parseInt(this.value);
+            itemsPerPage = parseInt(this.value, 10);
             currentPage = 1;
             updateTable();
         });
@@ -538,9 +637,8 @@ document.addEventListener('DOMContentLoaded', function() {
     if (searchInput) {
         searchInput.addEventListener('input', function() {
             const query = this.value.toLowerCase().trim();
-            
             filteredRows = rows.filter(row => {
-                const cells = Array.from(row.cells).slice(1); // Skip No cell
+                const cells = Array.from(row.cells).slice(1, 7);
                 return cells.some(cell => cell.textContent.toLowerCase().includes(query));
             });
 
@@ -549,7 +647,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (!existingEmpty) {
                     const emptyRow = document.createElement('tr');
                     emptyRow.className = 'search-empty';
-                    emptyRow.innerHTML = `<td colspan="${table.rows[0].cells.length}" class="empty">Pencarian "${this.value}" tidak ditemukan.</td>`;
+                    emptyRow.innerHTML = `<td colspan="8" class="empty">Pencarian tidak ditemukan.</td>`;
                     tbody.appendChild(emptyRow);
                 }
             } else if (existingEmpty) {
@@ -570,15 +668,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
     updateTable();
 });
-</script>
-
-<script>
-function handleLogout(e) {
-    e.preventDefault();
-    if (confirm('Apakah Anda yakin ingin logout?')) {
-        window.location.href = '/admin/logout';
-    }
-}
 </script>
 
 </body>
